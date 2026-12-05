@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>STARSLING — Chart the Ember Reach</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; padding: 0; background: #070a1c; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #wrap { width: min(1280px, 100vw); }
+  canvas { display: block; width: 100%; height: auto; background: #0b1030; }
+  #help {
+    font: 12px Arial, sans-serif; color: #8a93b8; text-align: center;
+    padding: 6px 0 0; letter-spacing: 1px;
+  }
+  #help b { color: #e8a33d; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1280" height="800"></canvas>
+  <div id="help">CLICK A WORLD TO PLOT A ROUTE · <b>ENTER</b> FLY · <b>S</b> SCAN · <b>F</b> SURVEY · <b>T</b>/<b>R</b> ANSWER HAIL · <b>B</b> BURN KNOT · <b>U</b> REFIT AT BRAZIER · <b>P</b> PAUSE · WASD THRUST</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
