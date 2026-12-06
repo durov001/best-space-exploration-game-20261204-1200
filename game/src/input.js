@@ -1,6 +1,7 @@
-// input.js — keyboard + mouse. Click a world to plot a route, Enter to fly,
-// S to scan, F to survey, T/R to answer a hail, B for the burn knot,
-// U to refit at Brazier, P to pause. WASD/arrows thrust in free flight.
+// input.js — keyboard + mouse. Click a world to plot a route, C/H/G to pick
+// how it is flown (cruise / hard burn / sling), Enter to fly, S to scan,
+// F to survey, T/R to answer a hail, B for the burn knot, U to refit at
+// Brazier, P to pause. WASD/arrows thrust in free flight (charged fuel+days).
 'use strict';
 
 /**
@@ -23,6 +24,12 @@ export function attachInput(canvas, state, actions) {
       else if (state.refit) actions.buy(state.refitSel || 0);
       else actions.fly();
     }
+    // V8: the route is flown in the mode the player picks. C cruise
+    // (cheap, slow), H hard burn (dear, 0.4 day), G sling (cruise fuel,
+    // banks the rim's saved days — only when the route bends past a rim).
+    if (k === 'c') actions.mode('cruise');
+    if (k === 'h') actions.mode('hard');
+    if (k === 'g') actions.mode('sling');
     if (k === 's' && !e.shiftKey) actions.scan();
     if (k === 'f') actions.survey();
     if (k === 't') actions.hail(true);

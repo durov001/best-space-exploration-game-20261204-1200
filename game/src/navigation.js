@@ -1,5 +1,7 @@
 // navigation.js — flying: thrust, drift, rim-band checks and the bent
-// trajectory a slingshot route draws on the chart.
+// trajectory a slingshot route draws on the chart. Thrust is charged:
+// free flight burns fuel and days (applyThrustCharge), it never moves the
+// ship for nothing.
 'use strict';
 
 import { dist, closestOnSegment, slingshotGain } from './world.js';
@@ -60,7 +62,34 @@ export function startFlight(from, to, viaWorld, durationMs) {
   return { points: path.points, via: path.via, control: path.control, t: 0, duration: durationMs, slingPaid: false, to };
 }
 
-/** Thrust step for free flight (WASD): accel + drag, returns new velocity. */
+/** Whether any thrust key is held right now. */
+export function thrustActive(keys) {
+  return !!(keys && (keys.up || keys.down || keys.left || keys.right));
+}
+
+/**
+ * applyThrustCharge(state, dt) — free flight is not free. While a thrust
+ * key is held, every 0.5 s of thrust burns 1 fuel and 0.05 day (2 fuel and
+ * 0.1 day per second, TUNING). The charge is tallied on the state so the
+ * HUD's DAY · FUEL line moves with the thrust. Returns true when a charge
+ * was applied this call; the caller refreshes derived state and end checks.
+ */
+export function applyThrustCharge(state, dt) {
+  if (!thrustActive(state.keys)) return false;
+  state._thrustAcc = (state._thrustAcc || 0) + dt;
+  let charged = false;
+  while (state._thrustAcc >= 0.5) {
+    state._thrustAcc -= 0.5;
+    state.fuel = Math.max(0, state.fuel - 1);
+    state.day = Math.min(40, +(state.day + 0.05).toFixed(2));
+    charged = true;
+  }
+  return charged;
+}
+
+/** Thrust step for free flight (WASD): accel + drag, returns new velocity.
+ *  Movement only — the fuel/day charge lives in applyThrustCharge, called
+ *  by the loop next to this step so the two never drift apart. */
 export function thrustStep(ship, keys, dt) {
   const ACCEL = 260;
   const DRAG = 0.92;

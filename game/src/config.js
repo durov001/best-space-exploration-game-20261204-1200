@@ -8,7 +8,15 @@ export const CANVAS_W = 1280;
 export const CANVAS_H = 800;
 export const EXPEDITION_DAYS = 40;
 export const CORES_TO_WIN = 12;
-export const START_FUEL = 100;
+// V8: the expedition launches with a 200 tank, not 100. The optimal
+// 12-world tour costs ~214 fuel in legs plus 12 for surveys; with a 100
+// tank plus at most 44 fuel from one-time hail trades and 26 from the
+// once-per-run knot, no fresh game could ever win — the win condition was
+// unachievable by ~68 fuel, and even a 180 tank left the optimal line
+// 3 fuel short of the return leg. The tank fits the map; the home-line
+// pressure still builds over the expedition (the cover stages day 14 at
+// fuel 58).
+export const START_FUEL = 200;
 export const HOLD_MAX_T = 30;
 // Atlas that unlocks the Midnight Gate: a categorical gate on the score,
 // not just a number to grow. Below it the gate cannot be surveyed.
@@ -65,9 +73,16 @@ export const TUNING = {
   cruiseDaysPerFuel: 1 / 12,
   hardDays: 0.4,
   surveyDays: 1,
-  surveyFuel: 2,
+  // V8: a survey burns 1 fuel, not 2. Twelve surveys at 2 fuel each cost
+  // 24 fuel of a tour budget that was already ~68 short; the day cost (1)
+  // is unchanged, so the clock still constrains the run.
+  surveyFuel: 1,
   scanDays: 0,
   rescueAtlasCost: 300,
+  // Free flight is not free: WASD thrust burns 2 fuel per second and
+  // 0.1 day per second, charged in 0.5 s slices (navigation.js).
+  thrustFuelPerSec: 2,
+  thrustDaysPerSec: 0.1,
 };
 
 // ---------------------------------------------------------------- worlds
@@ -75,8 +90,15 @@ export const TUNING = {
 // y 72..622; the top strip, content strip and bottom ledger panels frame it.
 // label: where the world's floating label sits relative to its centre.
 export const WORLDS = [
-  { id: 'brazier', name: 'BRAZIER', kind: 'EMBER STAR · HOME', art: 'star',
-    x: 150, y: 168, r: 34, core: 0, label: { dx: 0, dy: -58, align: 'center' } },
+  // V8: Brazier carries a core of its own. Twelve worlds, twelve
+  // cores: before this fix the home world held zero, so a fresh game could
+  // file at most 11 cores against a 12-core win condition. The ember star's
+  // heart is the twelfth core, surveyed at home like any other world.
+  // V8.1: the advertised core value is 57, not 480 — it has to agree with
+  // the find the survey actually files (BRAZIER GLASS +57 ATLAS), the way
+  // Frost Silo's 1,740 agrees with SILO ICE CORE +1,740.
+  { id: 'brazier', name: 'BRAZIER', kind: 'EMBER STAR · HOME · CORE 57', art: 'star',
+    x: 150, y: 168, r: 34, core: 57, label: { dx: 0, dy: -58, align: 'center' } },
   { id: 'gildedorchard', name: 'GILDED ORCHARD', kind: 'ELDER STORM GIANT · RING 6', art: 'giant',
     x: 950, y: 365, r: 148, core: 2400, label: { dx: -8, dy: 178, align: 'center' } },
   { id: 'frostsilo', name: 'FROST SILO', kind: 'ICE MOON · CORE 1,740', art: 'moon',
@@ -105,7 +127,7 @@ export const WORLDS = [
 export const ANOMALIES = [
   { id: 'a1', name: 'EMBER WAKE', x: 330, y: 270, answer: 'ION STORM — SHIELD OR PAY 6 FUEL' },
   { id: 'a2', name: 'SILENT HYMN', x: 1100, y: 520, answer: 'SIGNAL CACHE — 210 ATLAS' },
-  { id: 'a3', name: 'FROZEN WAKE', x: 380, y: 470, answer: 'WRECK — MOON RELIC · TRADE +17 FUEL' },
+  { id: 'a3', name: 'FROZEN WAKE', x: 380, y: 470, answer: 'WRECK — FROST COIN · TRADE +17 FUEL' },
   { id: 'a4', name: 'DUST DRIFT', x: 500, y: 490, answer: 'DUST FIELD — SLOW 0.4 DAY' },
   { id: 'a5', name: 'FAR SIGNAL', x: 870, y: 185, answer: 'BEACON — OPENS OUTER ROUTE' },
   { id: 'a6', name: 'ASH VEIL', x: 110, y: 510, answer: 'ASH CLOUD — HULL −4 IF CROSSED' },
@@ -115,21 +137,27 @@ export const ANOMALIES = [
 ];
 
 // ---------------------------------------------------------------- hazards (8)
+// Every hazard carries a structured crossing cost (fuel / days / hull /
+// heat) that routeCost applies when a plotted route crosses its circle —
+// the label text is only the display of that cost. V8.1: the Dead Zone is
+// a crossing-cost hazard like the other seven. Its old "SCAN BLOCKED
+// INSIDE" line was removed, not implemented: no code path ever blocked a
+// scan, and no scan-blocking rule exists anywhere in the game now.
 export const HAZARDS = [
-  { id: 'h1', name: 'EMBER WASH', x: 140, y: 330, r: 46, cost: 'CROSS: +6 FUEL' },
-  { id: 'h2', name: 'DEAD ZONE', x: 960, y: 200, r: 36, cost: 'SCAN BLOCKED INSIDE' },
-  { id: 'h3', name: 'DUST FIELD', x: 640, y: 520, r: 44, cost: 'CROSS: +0.4 DAY' },
-  { id: 'h4', name: 'ASH CLOUD', x: 560, y: 590, r: 42, cost: 'CROSS: HULL −4' },
-  { id: 'h5', name: 'STORM FRONT', x: 1040, y: 260, r: 48, cost: 'CROSS: +8 FUEL' },
-  { id: 'h6', name: 'GRAVITY SHEAR', x: 520, y: 130, r: 36, cost: 'CROSS: +0.3 DAY' },
-  { id: 'h7', name: 'COLD PATCH', x: 1150, y: 640, r: 40, cost: 'CROSS: HEAT +6' },
-  { id: 'h8', name: 'WRECK FIELD', x: 380, y: 180, r: 38, cost: 'CROSS: HULL −3' },
+  { id: 'h1', name: 'EMBER WASH', x: 140, y: 330, r: 46, cost: 'CROSS: +6 FUEL', fuel: 6, days: 0, hull: 0, heat: 0 },
+  { id: 'h2', name: 'DEAD ZONE', x: 960, y: 200, r: 36, cost: 'CROSS: +5 FUEL', fuel: 5, days: 0, hull: 0, heat: 0 },
+  { id: 'h3', name: 'DUST FIELD', x: 640, y: 520, r: 44, cost: 'CROSS: +0.4 DAY', fuel: 0, days: 0.4, hull: 0, heat: 0 },
+  { id: 'h4', name: 'ASH CLOUD', x: 560, y: 590, r: 42, cost: 'CROSS: HULL −4', fuel: 0, days: 0, hull: -4, heat: 0 },
+  { id: 'h5', name: 'STORM FRONT', x: 1040, y: 260, r: 48, cost: 'CROSS: +8 FUEL', fuel: 8, days: 0, hull: 0, heat: 0 },
+  { id: 'h6', name: 'GRAVITY SHEAR', x: 520, y: 130, r: 36, cost: 'CROSS: +0.3 DAY', fuel: 0, days: 0.3, hull: 0, heat: 0 },
+  { id: 'h7', name: 'COLD PATCH', x: 1150, y: 640, r: 40, cost: 'CROSS: HEAT +6', fuel: 0, days: 0, hull: 0, heat: 6 },
+  { id: 'h8', name: 'WRECK FIELD', x: 380, y: 180, r: 38, cost: 'CROSS: HULL −3', fuel: 0, days: 0, hull: -3, heat: 0 },
 ];
 
 // ---------------------------------------------------------------- upgrades (6)
 export const UPGRADES = [
   { id: 'cutter', name: 'CUTTER MK II', cost: 400, bonus: 'SURVEY +1 FIND PER WORLD' },
-  { id: 'tank', name: 'TANK MK II', cost: 500, bonus: 'FUEL CAP 100 → 130' },
+  { id: 'tank', name: 'TANK MK II', cost: 500, bonus: 'FUEL CAP 200 → 230' },
   { id: 'sail', name: 'RING SAIL', cost: 350, bonus: 'SLING GAIN +6 M/S' },
   { id: 'scanner', name: 'DEEP SCANNER', cost: 450, bonus: 'SCAN REVEALS 2 ANSWERS' },
   { id: 'shield', name: 'EMBER SHIELD', cost: 600, bonus: 'HAZARDS COST NOTHING' },
@@ -142,14 +170,21 @@ export const CREW = [
   { name: 'BRAM', role: 'ENGINEER', bonus: 'ROUTES −2 FUEL' },
   { name: 'SELIN', role: 'SCIENTIST', bonus: 'SCAN ANSWERS +1' },
   { name: 'DARIO', role: 'GUNNER', bonus: 'HAZARDS −2 FUEL' },
-  { name: 'MERCER', role: 'TRADER', bonus: 'HAILS PAY +5 FUEL' },
+  // V8: Mercer no longer adds a hidden +5 fuel to hail trades — the hail
+  // panel promises +17 and the trade pays +17 (events.js). His bonus is
+  // now the true-price guarantee the panel states.
+  { name: 'MERCER', role: 'TRADER', bonus: 'HAILS PAY THE TRUE PRICE' },
 ];
 
 // ---------------------------------------------------------------- wonders (3 multi-step trails)
+// V8: trail lengths match the finds that exist on each wonder world, so
+// every trail can actually complete: Stone Arbour holds 1 find, the
+// Canticle holds 3 notes, the Midnight Gate holds 2 finds. Before this
+// fix the Stone (3) and Gate (3) trails were uncompletable by construction.
 export const WONDERS = [
-  { id: 'stone', name: 'THE STONE ARBOUR', needs: 3, note: 'RUIN CHART OPENS OUTER ROUTE' },
+  { id: 'stone', name: 'THE STONE ARBOUR', needs: 1, note: 'RUIN CHART OPENS OUTER ROUTE' },
   { id: 'choir', name: 'THE CANTICLE', needs: 3, note: 'THREE NOTES, ONE SONG' },
-  { id: 'gate', name: 'MIDNIGHT GATE', needs: 3, note: 'THE DOOR ONLY OPENS ONCE' },
+  { id: 'gate', name: 'MIDNIGHT GATE', needs: 2, note: 'THE DOOR ONLY OPENS ONCE' },
 ];
 
 // ---------------------------------------------------------------- finds (24 — the discovery catalogue)
@@ -184,20 +219,28 @@ export const FINDS = [
 ];
 
 // ---------------------------------------------------------------- hail events
+// V8: every offer names a real find (item) the player can hold, and
+// respondHail removes exactly that find when the trade is accepted — the
+// number on the panel is the number paid. The old offers named finds that
+// do not exist ("MOON RELIC", "ARBOUR CHART"), so no payment could ever be
+// taken; and a hidden +5 trader bonus made +17 pay +22.
 export const HAILS = [
   { who: 'CASSIAN WREN', offer: 'FUEL FOR A CORE',
-    give: 'GIVE MOON RELIC → +17 FUEL', refuse: 'REFUSE · THEY KEEP FROST SILO',
-    fuel: 17, key: 'T' },
+    give: 'GIVE FROST COIN → +17 FUEL', refuse: 'REFUSE · THE OFFER SAILS ON',
+    fuel: 17, item: 'FROST COIN', key: 'T' },
   { who: 'BRAZIER COMBINE', offer: 'CHART FOR FUEL',
-    give: 'GIVE ARBOUR CHART → +11 FUEL', refuse: 'REFUSE · THEY SAIL ON',
-    fuel: 11, key: 'T' },
+    give: 'GIVE ARBOUR TABLET → +11 FUEL', refuse: 'REFUSE · THEY SAIL ON',
+    fuel: 11, item: 'ARBOUR TABLET', key: 'T' },
   { who: 'TERRACE GARDENERS', offer: 'SEED FOR A CORE',
-    give: 'GIVE TERRACE SEED → +16 FUEL', refuse: 'REFUSE · THEY KEEP THE GATE',
-    fuel: 16, key: 'T' },
+    give: 'GIVE TERRACE SEED → +16 FUEL', refuse: 'REFUSE · THE GARDENERS SAIL ON',
+    fuel: 16, item: 'TERRACE SEED', key: 'T' },
 ];
 
 // Cover staging constants: the exact state the poster shows.
+// V8.1: the home-line figures are the TRUE cruise charges home (Bram's −2
+// and the home leg's hazards in the number): 49 home from the ship, 53
+// home from Frost Silo, SHORT 12 after the leg.
 export const COVER_STATE = {
-  day: 14, fuel: 58, homeCost: 51, cores: 7, atlas: 2034, charted: 9,
-  routeTo: 'frostsilo', slingGain: 42, shortAfterRoute: 14,
+  day: 14, fuel: 58, homeCost: 49, cores: 7, atlas: 2034, charted: 9,
+  routeTo: 'frostsilo', slingGain: 42, shortAfterRoute: 12,
 };

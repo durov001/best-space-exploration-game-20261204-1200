@@ -3,11 +3,16 @@
 'use strict';
 
 import { FINDS, ATLAS_GATE } from './config.js';
+import { routeCost } from './world.js';
 
 /**
  * scanAnswer(state, world) — what the scanner says about a world.
  * Returns { headline, lines[], core, fuel, days }.
- * Selin the scientist adds one extra answer line.
+ * With DEEP SCANNER fitted, two extra lines are appended, both
+ * computed live from the route to this world (hazards named, leg
+ * cost). NOTE: Selin the scientist's crew line ("SCAN ANSWERS +1")
+ * is display-only — no extra Selin line is added here. That is a
+ * known gap, not a bug in this function; see SCORECARD.md V8.1 notes.
  */
 export function scanAnswer(state, world) {
   const home = state.world.worlds[0];
@@ -23,10 +28,18 @@ export function scanAnswer(state, world) {
   if (world.id === 'midnightgate') {
     lines.push(state.atlas < ATLAS_GATE
       ? 'WONDER GATE — OPENS AT ATLAS 1,500'
-      : 'WONDER GATE — 3 FINDS TO OPEN');
+      : 'WONDER GATE — 2 FINDS TO OPEN');
   }
   if (state.upgrades.includes('scanner')) {
-    lines.push('DEEP SCAN: HAZARDS ON THE ROUTE NAMED');
+    // V8.1: DEEP SCANNER is real now — its "SCAN REVEALS 2 ANSWERS" is
+    // two more answer lines, both computed live from the route to this
+    // world: the hazards on the way, named, and what the cruise leg
+    // costs. (Before this fix it only added a sentence claiming hazards
+    // were named, without naming any.)
+    const route = routeCost(state.ship, world, 'cruise', state);
+    const hazards = route.hazardsCrossed.length ? route.hazardsCrossed.join(' · ') : 'NONE';
+    lines.push(`ROUTE CROSSES: ${hazards}`);
+    lines.push(`ROUTE COSTS ${route.cruiseFuel + route.hazardFuel} FUEL · ${+(route.cruiseDays + route.hazardDays).toFixed(1)} DAYS`);
   }
   return {
     headline: `SCAN ANSWER · ${world.name}`,
@@ -47,7 +60,9 @@ export function scanAnomaly(state, anomaly) {
   };
 }
 
-/** Whether the world can be scanned right now (once per world). */
+/** Whether the world can be scanned right now (once per world). A scan
+ *  answers with the world's core value, its next unfiled find, and — at
+ *  the Midnight Gate — the two-find trail that opens it. */
 export function canScan(state, world) {
   return !state.scanned.has(world.id);
 }

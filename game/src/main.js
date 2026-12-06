@@ -3,11 +3,12 @@
 'use strict';
 
 import { CANVAS_W, CANVAS_H } from './config.js';
-import { newGame, refreshDerived, plotRoute, flyRoute, arrive, scanCurrent, surveyCurrent } from './state.js';
+import { newGame, refreshDerived, plotRoute, flyRoute, arrive, scanCurrent, surveyCurrent, setRouteMode, checkEnd } from './state.js';
+import { worldById, routeModeCost } from './world.js';
 import { renderChart } from './render.js';
 import { attachInput } from './input.js';
 import { stageShot } from './shots.js';
-import { stepFlight, thrustStep, rimSkim } from './navigation.js';
+import { stepFlight, thrustStep, rimSkim, applyThrustCharge } from './navigation.js';
 import { hailForDay, respondHail, atHarbour, refitList, buyUpgrade, burnKnot } from './events.js';
 
 /** Tiny WebAudio blips (synthesized, no audio files). */
@@ -55,6 +56,11 @@ export function boot(canvas) {
       if (state.over || state.paused) return;
       plotRoute(state, worldId);
       blip(520, 0.05);
+    },
+    // Pick how the plotted route is flown (C/H/G). No route, no mode.
+    mode(m) {
+      if (state.over || state.paused || !state.route) return;
+      if (setRouteMode(state, m) === m) blip(m === 'hard' ? 700 : 600, 0.05);
     },
     fly() {
       if (flyRoute(state)) blip(660, 0.1, 'triangle');
@@ -128,12 +134,18 @@ export function boot(canvas) {
 
   attachInput(canvas, state, actions);
 
-  // A hail arrives every 5 days of play.
-  let lastHailDay = 0;
+  // A hail arrives every 5 days of play. The schedule lives on the state
+  // (V8.1: it used to live in a closure here that restart() never reset,
+  // so a restarted expedition got no day-5 hail).
   function maybeHail() {
-    if (!state.shot && state.day >= lastHailDay + 5 && !state.hail && !state.over) {
-      lastHailDay = state.day;
-      state.hail = hailForDay(state.day);
+    if (!state.shot && state.day >= state.lastHailDay + 5 && !state.hail && !state.over) {
+      // The hail is FOR the due day (5, 10, 15…), not for the day the
+      // trigger happened to land on: the trigger day is fractional
+      // (1.4-day legs), and keying the rotation to it made the same
+      // hail repeat all run while the +17 CASSIAN WREN hail the
+      // winning line needs almost never appeared.
+      state.lastHailDay += 5;
+      state.hail = hailForDay(state.lastHailDay);
     }
   }
 
@@ -149,13 +161,30 @@ export function boot(canvas) {
         state.ship.y = pose.y;
         state.ship.angle = pose.angle;
         if (pose.sling > 0) {
-          state.popup = { text: `SLING +${pose.sling} M/S · 0 FUEL`, sub: 'GRAVITY PAYS — THE RIM GIVES WHAT THE TANK CANNOT' };
+          state.popup = { text: `SLING +${pose.sling} M/S · 0 FUEL`, sub: 'THE RIM PAYS — 0 FUEL FOR THE SPEED' };
           state.slingUsed = true;
           blip(980, 0.15, 'triangle');
         }
         if (pose.done) arrive(state);
       } else if (state.keys) {
         thrustStep(state.ship, state.keys, dt);
+        // V8.1: thrusting away from a world clears the location — the
+        // ship is no longer "at" a world it has drifted away from, so a
+        // survey cannot file a core remotely. The same 0.7 × radius the
+        // arrival check uses, so the two agree.
+        if (state.ship.world) {
+          const here = worldById(state.world, state.ship.world);
+          if (here && Math.hypot(state.ship.x - here.x, state.ship.y - here.y) > here.r * 0.7) {
+            state.ship.world = null;
+            refreshDerived(state);
+          }
+        }
+        // V8: thrust is charged — fuel and days come off while a thrust
+        // key is held, and the run can end adrift on an empty tank.
+        if (applyThrustCharge(state, dt)) {
+          refreshDerived(state);
+          checkEnd(state);
+        }
         // Drifted onto a world: arrive there.
         for (const w of state.world.worlds) {
           if (Math.hypot(state.ship.x - w.x, state.ship.y - w.y) < w.r * 0.7) {
@@ -191,7 +220,7 @@ export function boot(canvas) {
   }
 
   // Test hooks: the play-test drives these, never the DOM.
-  window.__game = { state, actions, plotRoute, flyRoute, scanCurrent, surveyCurrent, refreshDerived };
+  window.__game = { state, actions, plotRoute, flyRoute, scanCurrent, surveyCurrent, refreshDerived, routeModeCost };
   return state;
 }
 

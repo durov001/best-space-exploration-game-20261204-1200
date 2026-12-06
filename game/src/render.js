@@ -187,9 +187,10 @@ function worldLabelBox(ctx, state, w) {
 
 function drawHazards(ctx, state) {
   // In the zoomed signature shot the markers stay but their text goes:
-  // the frame is about the rim, not the hazards.
-  const showText = state.shot !== 'sling';
-  const hailRect = state.hail ? { x: 24, y: 376, w: 252, h: 108 } : null;
+  // the frame is about the rim, not the hazards. The cover hides hazard
+  // text too — the close view is about the Orchard, the ship and the Silo.
+  const showText = state.shot !== 'sling' && state.shot !== 'cover';
+  const hailRect = state.hail ? { x: 24, y: 388, w: 252, h: 108 } : null;
   const insideHail = (x, y) => hailRect && x > hailRect.x && x < hailRect.x + hailRect.w && y > hailRect.y && y < hailRect.y + hailRect.h;
   const insidePlanet = (x, y) => state.world.worlds.some((w) => Math.hypot(x - w.x, y - w.y) < w.r);
   // A hazard line that would land inside a world's label box is skipped:
@@ -199,6 +200,21 @@ function drawHazards(ctx, state) {
     .filter((w) => !(state.shot === 'sling' && SLING_HIDDEN_LABELS.has(w.id)))
     .map((w) => worldLabelBox(ctx, state, w));
   const insideLabel = (x, y) => labelBoxes.some((b) => x > b.x - 4 && x < b.x + b.w + 4 && y > b.y - 4 && y < b.y + b.h + 4);
+  // V8: a hazard line the dashed home line crosses is skipped too — the
+  // Wreck Field "CROSS: HULL −3" sat exactly on the line and read as
+  // struck through. The home line is drawn after the hazards, so the
+  // guard has to live here, before the text is placed.
+  const home = worldById(state.world, 'brazier');
+  const nearHomeLine = (x, y) => {
+    const dx = home.x - state.ship.x;
+    const dy = home.y - state.ship.y;
+    const len2 = dx * dx + dy * dy || 1;
+    let t = ((x - state.ship.x) * dx + (y - state.ship.y) * dy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const px = state.ship.x + t * dx;
+    const py = state.ship.y + t * dy;
+    return Math.hypot(x - px, y - py) < 14;
+  };
   for (const h of state.world.hazards) {
     ctx.save();
     ctx.fillStyle = 'rgba(224,123,57,0.07)';
@@ -214,10 +230,10 @@ function drawHazards(ctx, state) {
     if (!showText) continue;
     const ny = h.y - h.r - 6;
     const cy = h.y + h.r + 12;
-    if (ny > 70 && !insideHail(h.x, ny) && !insidePlanet(h.x, ny) && !insideLabel(h.x, ny)) {
+    if (ny > 70 && !insideHail(h.x, ny) && !insidePlanet(h.x, ny) && !insideLabel(h.x, ny) && !nearHomeLine(h.x, ny)) {
       text(ctx, h.name, h.x, ny, SANS(10), 'rgba(224,123,57,0.85)', 'center', '1px');
     }
-    if (cy < 616 && !insideHail(h.x, cy) && !insidePlanet(h.x, cy) && !insideLabel(h.x, cy)) {
+    if (cy < 616 && !insideHail(h.x, cy) && !insidePlanet(h.x, cy) && !insideLabel(h.x, cy) && !nearHomeLine(h.x, cy)) {
       text(ctx, h.cost, h.x, cy, SANS(9), 'rgba(224,123,57,0.70)', 'center');
     }
   }
@@ -240,7 +256,9 @@ function drawAnomalies(ctx, state) {
     ctx.stroke();
     ctx.restore();
     // Labels stay off the right edge and off the zoomed signature frame.
-    if (state.shot === 'sling') continue;
+    // The cover hides anomaly labels too: the close view labels only the
+    // Orchard, the Silo and the ship.
+    if (state.shot === 'sling' || state.shot === 'cover') continue;
     if (a.x > 1080) {
       text(ctx, a.name, a.x - 14, a.y + 3, SANS(9), 'rgba(87,200,192,0.9)', 'right', '1px');
     } else {
@@ -565,7 +583,9 @@ function drawRimBand(ctx, state) {
     ctx.restore();
     // Gain ticks on the band's right arc: +48 at the inner edge, +12 at the
     // outer edge — the gradient the banner names, drawn in scene space.
-    const ticks = [[48, 5.6, 8], [36, 5.9, 16], [24, 6.2, 24], [12, 0.3, 32]];
+    // V8: the +48 tick moved from 5.6 to 5.8 rad so it clears the banner's
+    // lower edge (it sat ~11 px below it); the set stays spread on the arc.
+    const ticks = [[48, 5.8, 8], [36, 6.05, 16], [24, 6.25, 24], [12, 0.35, 32]];
     for (const [gain, a, off] of ticks) {
       const tx = dry.x + Math.cos(a) * (dry.r + off);
       const ty = dry.y + Math.sin(a) * (dry.r + off);
@@ -606,6 +626,9 @@ function drawRimBand(ctx, state) {
 function drawHomeLine(ctx, state) {
   const home = worldById(state.world, 'brazier');
   const cost = state.homeCost;
+  // V8.1: at home there is no line to draw — the ship sits on Brazier, so
+  // a zero-length dashed line and its label would sit on the ship itself.
+  if (state.ship.world === 'brazier') return;
   ctx.save();
   ctx.strokeStyle = 'rgba(214,69,65,0.9)';
   ctx.setLineDash([8, 6]);
@@ -645,7 +668,10 @@ function drawRoute(ctx, state) {
   const r = state.route;
   if (!r) return;
   const dest = worldById(state.world, r.to);
-  const via = r.via ? worldById(state.world, r.via) : null;
+  // V8.1: the bent curve is drawn ONLY for a sling flight — cruise and
+  // hard burn fly direct, and the old code drew the bend whenever the
+  // route had a rim, for every mode.
+  const via = (r.mode === 'sling' && r.via) ? worldById(state.world, r.via) : null;
   ctx.save();
   ctx.strokeStyle = 'rgba(232,163,61,0.95)';
   ctx.setLineDash([7, 6]);
@@ -670,7 +696,9 @@ function drawRoute(ctx, state) {
   ctx.restore();
   // Slingshot gain callout on the bend. The cover and signature shots name
   // the mechanic in their own poster text, so the callout stays out of them.
-  if (r.sling > 0 && state.shot !== 'cover' && state.shot !== 'sling') {
+  // V8.1: it shows only when the sling is the mode in effect, not merely
+  // available — a cruise leg past a rim is not a slingshot.
+  if (r.mode === 'sling' && r.sling > 0 && state.shot !== 'cover' && state.shot !== 'sling') {
     const gx = (state.ship.x + dest.x) / 2 - 40;
     const gy = (state.ship.y + dest.y) / 2 - 26;
     outlinedText(ctx, `SLING +${r.sling} M/S · 0 FUEL`, gx, gy, DISPLAY(24), GOLD, 'rgba(8,10,28,0.85)', 'center', 6);
@@ -680,10 +708,14 @@ function drawRoute(ctx, state) {
 // ---------------------------------------------------------------- labels
 function drawWorldLabels(ctx, state) {
   // The zoomed signature shot hides the labels that crowd the rim ticks;
-  // the other three shots label every world.
+  // the other three shots label every world. The cover is a close view:
+  // it labels only the two worlds the shot is about — Gilded Orchard and
+  // Frost Silo — plus the ship. Everything else stays as unlabeled art.
   const hiddenInSling = state.shot === 'sling' ? SLING_HIDDEN_LABELS : new Set();
+  const coverLabels = new Set(['gildedorchard', 'frostsilo']);
   for (const w of state.world.worlds) {
     if (hiddenInSling.has(w.id)) continue;
+    if (state.shot === 'cover' && !coverLabels.has(w.id)) continue;
     const box = worldLabelBox(ctx, state, w);
     const { lx, ly, lines, lineH } = box;
     const scanned = state.scan && state.scan.world === w.id;
@@ -712,6 +744,10 @@ function drawWorldLabels(ctx, state) {
   }
   // Ship label: dark backing, like the world labels, so the thrust flame
   // and the rim band pass behind it instead of through the text.
+  // V8.1: the label sits to the RIGHT of the hull, clear of the ship
+  // itself — above the ship it sat on the focal vehicle on the cover.
+  const shipLx = state.ship.x + 34;
+  const shipLy = state.ship.y;
   ctx.save();
   ctx.font = SANS(12);
   const shipW = Math.max(
@@ -719,11 +755,11 @@ function drawWorldLabels(ctx, state) {
     ctx.measureText(`DAY ${state.day} · ${state.fuel} FUEL`).width + `DAY ${state.day} · ${state.fuel} FUEL`.length,
   ) + 16;
   ctx.fillStyle = 'rgba(8,10,28,0.62)';
-  roundRect(ctx, state.ship.x - shipW / 2, state.ship.y - 49, shipW, 36, 4);
+  roundRect(ctx, shipLx, shipLy - 18, shipW, 36, 4);
   ctx.fill();
   ctx.restore();
-  text(ctx, 'SV RIMWARD', state.ship.x, state.ship.y - 34, SANS(12), '#f5eeda', 'center', '1px');
-  text(ctx, `DAY ${state.day} · ${state.fuel} FUEL`, state.ship.x, state.ship.y - 20, SANS(10), 'rgba(245,238,218,0.75)', 'center');
+  text(ctx, 'SV RIMWARD', shipLx + shipW / 2, shipLy - 3, SANS(12), '#f5eeda', 'center', '1px');
+  text(ctx, `DAY ${state.day} · ${state.fuel} FUEL`, shipLx + shipW / 2, shipLy + 11, SANS(10), 'rgba(245,238,218,0.75)', 'center');
 }
 
 // ---------------------------------------------------------------- HUD
@@ -762,28 +798,54 @@ function drawHud(ctx, state) {
   if (state.fuel <= 30) {
     text(ctx, 'LOW FUEL', 1240, 58, SANS(15), PANEL_RED, 'right', '2px');
   }
-  // Content-volume strip.
+  // Content-volume strip. V8: cut from 9 numbers to 4 — the upgrades /
+  // crew / hazards counts leave the cover; what stays is the objective.
   ctx.fillStyle = 'rgba(8,10,28,0.55)';
   ctx.fillRect(0, 618, CANVAS_W, 26);
-  text(ctx, '12 WORLDS · 9 ANOMALIES · 8 HAZARDS · 6 UPGRADES · 5 CREW · 3 WONDERS · 24 DISCOVERIES · 12 CORES · 40 DAYS',
+  text(ctx, '12 WORLDS · 24 DISCOVERIES · 12 CORES · 40 DAYS · BRING THE CORES HOME',
     640, 637, SANS(15), GOLD, 'center', '1px');
   // Bottom ledger panels.
   const px = [16, 331, 646, 961];
   const pw = 303;
   const py = 650;
   const ph = 144;
-  // 1 — THE LEG
-  ledgerPanel(ctx, px[0], py, pw, ph, 'THE LEG');
+  // 1 — THE LEG: a compact selectable comparison. The player picks the
+  // burn with C / H / G; the > marks the mode in effect and the hint
+  // quotes it. Cruise is cheap and slow, hard is dear and fast, sling
+  // pays cruise fuel for the rim's saved days.
   const r = state.route;
   if (r) {
     const dest = worldById(state.world, r.to);
-    const viaName = r.via ? `${worldById(state.world, r.via).name.split(' ')[0]} RIM` : 'DIRECT';
+    // V8.1: "VIA … RIM" names the bend a sling flies; a cruise or hard
+    // leg past a rim is direct, so it says DIRECT.
+    const viaName = (r.mode === 'sling' && r.via) ? `${worldById(state.world, r.via).name.split(' ')[0]} RIM` : 'DIRECT';
+    ledgerPanel(ctx, px[0], py, pw, ph, `THE LEG · CORE ${dest.core.toLocaleString('en-US')}`);
     text(ctx, `${dest.name} VIA ${viaName}`, px[0] + 12, py + 46, SANS(13), PTEXT, 'left', '1px');
-    text(ctx, `CORE ${dest.core.toLocaleString('en-US')} · CRUISE ${r.cruiseFuel} FUEL · ${r.cruiseDays} DAY`, px[0] + 12, py + 68, SANS(12), PTEXT);
-    text(ctx, `HARD ${r.hardFuel} FUEL · ${r.hardDays} DAY`, px[0] + 12, py + 88, SANS(12), PTEXT);
-    if (r.sling > 0) text(ctx, `SLING +${r.sling} M/S FREE · SAVES ${r.slingDays} DAY`, px[0] + 12, py + 110, SANS(12), PGOLD);
-    text(ctx, '[ENTER] FLY THIS ROUTE', px[0] + 12, py + 132, SANS(11), PMUTED);
+    const slingNet = Math.max(0.1, +(r.cruiseDays - r.slingDays).toFixed(1));
+    const modes = [
+      ['cruise', `CRUISE ${r.cruiseFuel} FUEL · ${r.cruiseDays} DAYS`],
+      ['hard', `HARD ${r.hardFuel} FUEL · ${r.hardDays} DAY`],
+      ['sling', r.sling > 0 ? `SLING ${r.cruiseFuel} FUEL · ${slingNet} DAY · +${r.sling} M/S` : 'SLING — NO RIM ON THIS ROUTE'],
+    ];
+    modes.forEach(([mode, line], i) => {
+      const y = py + 68 + i * 21;
+      const selected = r.mode === mode;
+      const dimmed = mode === 'sling' && !(r.sling > 0);
+      text(ctx, selected ? '>' : ' ', px[0] + 12, y, SANS(13), selected ? PGOLD : PTEXT);
+      text(ctx, line, px[0] + 30, y, SANS(13), selected ? PGOLD : (dimmed ? PMUTED : PTEXT));
+    });
+    if (r.hazardsCrossed && r.hazardsCrossed.length > 0) {
+      const parts = [];
+      if (r.hazardFuel) parts.push(`+${r.hazardFuel} FUEL`);
+      if (r.hazardDays) parts.push(`+${r.hazardDays} DAY`);
+      if (r.hazardHull) parts.push(`HULL ${r.hazardHull}`);
+      if (r.hazardHeat) parts.push(`HEAT +${r.hazardHeat}`);
+      text(ctx, `HAZARDS ${parts.join(' · ')} — [ENTER] FLY`, px[0] + 12, py + 132, SANS(11), PMUTED);
+    } else {
+      text(ctx, '[C] CRUISE · [H] HARD · [G] SLING · [ENTER] FLY', px[0] + 12, py + 132, SANS(11), PMUTED);
+    }
   } else {
+    ledgerPanel(ctx, px[0], py, pw, ph, 'THE LEG');
     text(ctx, 'NO ROUTE PLOTTED', px[0] + 12, py + 46, SANS(13), PTEXT);
     text(ctx, 'CLICK A WORLD TO PLOT', px[0] + 12, py + 68, SANS(12), PTEXT);
     text(ctx, 'FUEL + DAYS SHOWN PER ROUTE', px[0] + 12, py + 88, SANS(12), PTEXT);
@@ -797,37 +859,63 @@ function drawHud(ctx, state) {
   });
   if (state.log.length === 0) text(ctx, 'NOTHING FILED YET — SURVEY A WORLD', px[1] + 12, py + 46, SANS(12), PTEXT);
   text(ctx, `${state.log.length} OF 24 DISCOVERIES FILED`, px[1] + 12, py + 132, SANS(11), PMUTED);
-  // 3 — CREW & HOLD
-  ledgerPanel(ctx, px[2], py, pw, ph, 'CREW & HOLD');
-  text(ctx, '5 CREW · JUNO PILOT +5 M/S', px[2] + 12, py + 46, SANS(12), PTEXT);
-  text(ctx, `HOLD ${state.holdT} OF ${state.holdMax} T · LADE ${state.lade.toLocaleString('en-US')}`, px[2] + 12, py + 68, SANS(12), PTEXT);
-  text(ctx, `HEAT ${state.heat} · HULL ${state.hull} · TANK ${state.upgrades.includes('tank') ? 'MK II' : 'MK I'}`, px[2] + 12, py + 88, SANS(12), PTEXT);
-  text(ctx, `UPGRADES ${state.upgrades.length} OF 6 · [U] REFIT AT BRAZIER`, px[2] + 12, py + 110, SANS(12), PTEXT);
-  text(ctx, state.world.wonders.map((w) => `${w.name.split(' ').pop()} ${w.found}/${w.needs}`).join(' · '), px[2] + 12, py + 132, SANS(11), PMUTED);
-  // 4 — THE HOME LINE
+  // 3 — THE HOME LINE, promoted above CREW & HOLD: the loudest panel.
+  // A fuel bar shows the after-leg fuel against the fuel home (gold =
+  // aboard after the leg, red = the shortfall), then the after-leg
+  // figures, the shortfall in red, the burn offer and its after-state.
   const short = state.homeShort;
-  ledgerPanel(ctx, px[3], py, pw, ph, 'THE HOME LINE', short > 0 ? PANEL_RED : PTEXT);
-  text(ctx, `${state.fuel} ABOARD · ${state.homeCost} HOME FROM HERE`, px[3] + 12, py + 46, SANS(12), PTEXT);
-  text(ctx, `AFTER THIS ROUTE: ${state.fuelAfterRoute} ABOARD · ${state.homeFromDest} HOME`, px[3] + 12, py + 68, SANS(12), PTEXT);
+  ledgerPanel(ctx, px[2], py, pw, ph, 'THE HOME LINE', short > 0 ? PANEL_RED : PTEXT);
+  const barX = px[2] + 12;
+  const barW = pw - 24;
+  const barY = py + 32;
+  const barMax = Math.max(1, state.homeFromDest);
+  const fillW = Math.round(barW * Math.min(1, state.fuelAfterRoute / barMax));
+  ctx.save();
+  ctx.fillStyle = 'rgba(247,239,219,0.15)';
+  roundRect(ctx, barX, barY, barW, 9, 4);
+  ctx.fill();
   if (short > 0) {
-    text(ctx, `SHORT ${short} — BURN KNOT OR SKIP THE HAUL`, px[3] + 12, py + 88, SANS(13), PANEL_RED);
+    ctx.fillStyle = 'rgba(232,106,102,0.55)';
+    roundRect(ctx, barX + fillW, barY, barW - fillW, 9, 4);
+    ctx.fill();
+  }
+  // The bright accent: ember-orange/gold fuel bar.
+  ctx.fillStyle = '#e8a33d';
+  if (fillW > 0) {
+    roundRect(ctx, barX, barY, fillW, 9, 4);
+    ctx.fill();
+  }
+  ctx.restore();
+  text(ctx, `AFTER THIS LEG: ${state.fuelAfterRoute} FUEL · ${state.homeFromDest} HOME`, px[2] + 12, py + 58, SANS(12), PTEXT);
+  if (short > 0) {
+    text(ctx, `SHORT ${short} — BURN KNOT OR SKIP THE HAUL`, px[2] + 12, py + 80, SANS(13), PANEL_RED);
     const knot = knotOffer(state);
     if (knot) {
       // The knot's price is the latest find itself: the panel shows the
       // forfeit AND the after-state, so the choice is visible before it is made.
       const afterFuel = state.fuelAfterRoute + knot.fuel;
       const spare = afterFuel - state.homeFromDest;
-      text(ctx, `[B] BURN KNOT +${knot.fuel} FUEL −${knot.atlas.toLocaleString('en-US')} ATLAS ONCE/RUN`, px[3] + 12, py + 110, SANS(11), PTEXT);
-      text(ctx, `BURNS ${knot.name} — AFTER: ${spare >= 0 ? `SPARE ${spare}` : `STILL SHORT ${-spare}`}`, px[3] + 12, py + 132, SANS(11), PMUTED);
+      text(ctx, `[B] BURN KNOT +${knot.fuel} FUEL −${knot.atlas.toLocaleString('en-US')} ATLAS ONCE/RUN`, px[2] + 12, py + 102, SANS(11), PTEXT);
+      text(ctx, `BURNS ${knot.name} — AFTER: ${spare >= 0 ? `SPARE ${spare}` : `STILL SHORT ${-spare}`}`, px[2] + 12, py + 124, SANS(11), PMUTED);
     } else {
-      text(ctx, state.knotBurned ? 'KNOT ALREADY BURNED THIS RUN' : 'NOTHING LEFT TO BURN', px[3] + 12, py + 110, SANS(12), PTEXT);
-      text(ctx, 'EVERY DETOUR IS JUDGED AGAINST THIS LINE', px[3] + 12, py + 132, SANS(11), PMUTED);
+      text(ctx, state.knotBurned ? 'KNOT ALREADY BURNED THIS RUN' : 'NOTHING LEFT TO BURN', px[2] + 12, py + 102, SANS(12), PTEXT);
+      text(ctx, 'EVERY DETOUR IS JUDGED AGAINST THIS LINE', px[2] + 12, py + 124, SANS(11), PMUTED);
     }
   } else {
-    text(ctx, `SPARE ${state.fuelAfterRoute - state.homeFromDest} — THE LINE HOLDS`, px[3] + 12, py + 88, SANS(13), PGREEN);
-    text(ctx, 'FLY HOME ANY TIME FROM BRAZIER', px[3] + 12, py + 110, SANS(12), PTEXT);
-    text(ctx, 'EVERY DETOUR IS JUDGED AGAINST THIS LINE', px[3] + 12, py + 132, SANS(11), PMUTED);
+    text(ctx, `SPARE ${state.fuelAfterRoute - state.homeFromDest} — THE LINE HOLDS`, px[2] + 12, py + 80, SANS(13), PGREEN);
+    // V8.1: "FLY HOME ANY TIME FROM BRAZIER" was wrong in both directions
+    // — home is Brazier, so the line read as flying home FROM home, and it
+    // showed even while the ship was already sitting at Brazier.
+    text(ctx, state.ship.world === 'brazier' ? 'AT BRAZIER — HOME PORT · [U] REFIT' : 'FLY HOME ANY TIME — BRAZIER IS HOME', px[2] + 12, py + 102, SANS(12), PTEXT);
+    text(ctx, 'EVERY DETOUR IS JUDGED AGAINST THIS LINE', px[2] + 12, py + 124, SANS(11), PMUTED);
   }
+  // 4 — CREW & HOLD
+  ledgerPanel(ctx, px[3], py, pw, ph, 'CREW & HOLD');
+  text(ctx, '5 CREW · JUNO PILOT +5 M/S', px[3] + 12, py + 46, SANS(12), PTEXT);
+  text(ctx, `HOLD ${state.holdT} OF ${state.holdMax} T · LADE ${state.lade.toLocaleString('en-US')}`, px[3] + 12, py + 68, SANS(12), PTEXT);
+  text(ctx, `HEAT ${state.heat} · HULL ${state.hull} · TANK ${state.upgrades.includes('tank') ? 'MK II' : 'MK I'}`, px[3] + 12, py + 88, SANS(12), PTEXT);
+  text(ctx, `UPGRADES ${state.upgrades.length} OF 6 · [U] REFIT AT BRAZIER`, px[3] + 12, py + 110, SANS(12), PTEXT);
+  text(ctx, state.world.wonders.map((w) => `${w.name.split(' ').pop()} ${w.found}/${w.needs}`).join(' · '), px[3] + 12, py + 132, SANS(11), PMUTED);
 }
 
 // ---------------------------------------------------------------- thesis & events
@@ -843,7 +931,14 @@ function drawThesis(ctx, state) {
   ctx.stroke();
   ctx.restore();
   outlinedText(ctx, `SLING +${state.route ? state.route.sling : 42} M/S · 0 FUEL`, 435, 318, DISPLAY(52), '#f5c86b', 'rgba(8,10,28,0.9)', 'center', 8);
-  text(ctx, `SAVES ${state.route ? state.route.slingDays : 1.2} DAYS — GRAVITY PAYS WHAT THE TANK CANNOT`, 435, 352, SANS(18), '#f5eeda', 'center', '2px');
+  // V8: the subline states the result, not a slogan — the cruise time, the
+  // sling time, and the fuel the sling adds (zero). +42 stays the big
+  // claim; the payoff is the small tick under it.
+  const cruiseDays = state.route ? state.route.cruiseDays : 1.4;
+  const netDays = state.route
+    ? Math.max(0.1, +(state.route.cruiseDays - state.route.slingDays).toFixed(1))
+    : 0.2;
+  text(ctx, `${cruiseDays} DAYS → ${netDays} DAYS · SLING ADDS 0 FUEL`, 435, 352, SANS(18), '#f5eeda', 'center', '2px');
 }
 
 function drawSlingBanner(ctx, state) {
@@ -861,7 +956,9 @@ function drawHail(ctx, state) {
   const h = state.hail;
   if (!h) return;
   const x = 24;
-  const y = 376;
+  // V8: 388, not 376 — the box top cleared the thesis plaque's bottom
+  // edge (384) instead of overlapping it by 8 px.
+  const y = 388;
   const w = 252;
   const hh = 108;
   ctx.save();
@@ -880,7 +977,11 @@ function drawHail(ctx, state) {
   ctx.restore();
   text(ctx, `${h.who} HAILS`, x + 12, y + 18, SANS(12), PTEXT, 'left', '2px');
   text(ctx, h.offer, x + 12, y + 44, SANS(13), PTEXT, 'left', '1px');
-  text(ctx, `[T] ${h.give}`, x + 12, y + 64, SANS(11), PGOLD);
+  // V8.1: the offer quotes the fuel that will actually land in the tank —
+  // a nearly-full tank caps the gain, so the box shows the capped number,
+  // not the nominal offer.
+  const hailGain = Math.min(state.fuelCap, state.fuel + h.fuel) - state.fuel;
+  text(ctx, `[T] GIVE ${h.item} → +${hailGain} FUEL`, x + 12, y + 64, SANS(11), PGOLD);
   text(ctx, `[R] ${h.refuse}`, x + 12, y + 84, SANS(11), PTEXT);
   text(ctx, 'A TRADE WITH A NUMBER ON IT', x + 12, y + 102, SANS(10), PMUTED);
 }
@@ -947,11 +1048,15 @@ export function renderChart(ctx, state, t = 0, camera = null) {
   drawRoute(ctx, state);
   drawScanPulse(ctx, state, t);
   drawShip(ctx, state, t);
-  drawPopup(ctx, state);
+  // The popup lives in scene space — except on the cover, where the camera
+  // would throw its fixed coordinates off-frame. There it draws in screen
+  // space, at the same place it sat on the V7 cover.
+  if (state.shot !== 'cover') drawPopup(ctx, state);
   drawWorldLabels(ctx, state);
   ctx.restore();
   // Poster text lives in screen space, never inside the camera zoom.
   if (state.shot === 'cover') drawThesis(ctx, state);
+  if (state.shot === 'cover') drawPopup(ctx, state);
   if (state.shot === 'sling') drawSlingBanner(ctx, state);
   // Vignette over the scene only (never over UI text).
   const vg = ctx.createRadialGradient(640, 360, 320, 640, 360, 780);
