@@ -54,7 +54,12 @@ function stageCover() {
   state.ship.world = null;
   state.flying = true;
   state.slingUsed = true;
-  state.shipScale = 1.3; // the cover ship reads bigger on the poster
+  // V8.2: the ship is ~2x bigger on the cover and the sling shot (2.6 vs
+  // 1.3) — a render change only; flight, fuel and every game rule are
+  // untouched. Verified in the renders: the hull reads ~2x on both shots,
+  // the label sits clear right of the nose, and the flame/glow cap at 1.4x
+  // in render.js keeps the tongue below the RIM label and the sling banner.
+  state.shipScale = 2.6;
   // V8: the cover is a CLOSER view — the camera sits on the ship, the
   // Orchard and Frost Silo, so the three subjects fill the frame and the
   // route reads at judge size. Unrelated world/hazard labels are hidden
